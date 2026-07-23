@@ -199,9 +199,12 @@ let userSpokenPrompt = "Describe what is directly in front of me and check for h
 `;
 
     let geminiResponse;
-    const modelCandidates = ['gemini-2.5-flash','gemini-2.5-flash-lite','gemini-2.0-flash', 'gemini-flash-latest', 'gemini-1.5-flash'];
+    const modelCandidates = ['gemini-2.5-flash','gemini-2.5-pro'];
 
     for (const modelName of modelCandidates) {
+      let attempts=0;
+      const maxAttempts=2;
+      while(attempts<maxAttempts){
       try {
         console.log(`🤖 Attempting inference with model: ${modelName}`);
         geminiResponse = await ai.models.generateContent({
@@ -212,10 +215,17 @@ let userSpokenPrompt = "Describe what is directly in front of me and check for h
           break;
         }
       } catch (err) {
+        attempts++;
         console.warn(`⚠️ Model ${modelName} failed or overloaded (${err.status || err.message}). Waiting 2s before retry/fallback...`);
-        await new Promise((resolve)=> setTimeout(resolve,2000));
+        if(err.status === 429 || (err.message && err.message.includes('429'))){
+          console.log("Rate limited (429). Waiting 5s before retrying...")
+          await new Promise((resolve)=> setTimeout(resolve,5000));
+        }
+        else{
+          break;
+        }
       }
-    }
+    }}
 
     if (!geminiResponse || !geminiResponse.text) {
       throw new Error("All Gemini model endpoints are currently overloaded.");
