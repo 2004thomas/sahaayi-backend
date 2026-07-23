@@ -199,7 +199,7 @@ let userSpokenPrompt = "Describe what is directly in front of me and check for h
 `;
 
     let geminiResponse;
-    const modelCandidates = ['gemini-2.5-flash','gemini-2.5-pro'];
+    const modelCandidates = ['gemini-2.5-flash-lite','gemini-1.5-flash','gemini-2.5-flash'];
 
     for (const modelName of modelCandidates) {
       let attempts=0;
@@ -219,7 +219,7 @@ let userSpokenPrompt = "Describe what is directly in front of me and check for h
         console.warn(`⚠️ Model ${modelName} failed or overloaded (${err.status || err.message}). Waiting 2s before retry/fallback...`);
         if(err.status === 429 || (err.message && err.message.includes('429'))){
           console.log("Rate limited (429). Waiting 5s before retrying...")
-          await new Promise((resolve)=> setTimeout(resolve,5000));
+          await new Promise((resolve)=> setTimeout(resolve,1000));
         }
         else{
           break;
