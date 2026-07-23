@@ -199,12 +199,11 @@ let userSpokenPrompt = "Describe what is directly in front of me and check for h
 `;
 
     // 1. Helper delay function (MUST be defined outside)
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// 2. Updated Gemini Inference Block
 async function callGeminiWithRetry(imagePart, contextPrompt) {
-  // Use Gemini 2.5 Flash Lite or Flash
-  const modelCandidates = ['gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+  // Use stable and active model names
+  const modelCandidates = ['gemini-2.5-flash', 'gemini-2.0-flash'];
 
   for (const modelName of modelCandidates) {
     let attempts = 0;
@@ -214,23 +213,24 @@ async function callGeminiWithRetry(imagePart, contextPrompt) {
       try {
         console.log(`🤖 Attempting inference with model: ${modelName} (Attempt ${attempts + 1})`);
         
-        const res = await ai.models.generateContent({
+        const response = await ai.models.generateContent({
           model: modelName,
           contents: [imagePart, contextPrompt],
         });
 
-        if (res && res.text) {
-          return res; // Success! Return immediately
+        if (response && response.text) {
+          return response; // Success! Return immediately
         }
       } catch (err) {
         attempts++;
         console.warn(`⚠️ Model ${modelName} error (${err.status || err.message}).`);
 
+        // If rate limited (429), wait 12s to clear the quota window
         if (err.status === 429 || (err.message && err.message.includes('429'))) {
-          console.log("⏳ Rate limited (429). Pausing for 6 seconds...");
-          await delay(6000); // 👈 This will now TRULY wait 6 seconds
+          console.log("⏳ Rate limited (429). Pausing 12 seconds for quota refresh...");
+          await delay(12000); 
         } else {
-          break; // If not 429, try the next fallback model
+          break; // If 404 or other error, move to next model
         }
       }
     }
