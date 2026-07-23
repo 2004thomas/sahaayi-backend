@@ -199,7 +199,7 @@ let userSpokenPrompt = "Describe what is directly in front of me and check for h
 `;
 
     let geminiResponse;
-    const modelCandidates = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-1.5-flash'];
+    const modelCandidates = ['gemini-2.5-flash','gemini-2.5-flash-lite','gemini-2.0-flash', 'gemini-flash-latest', 'gemini-1.5-flash'];
 
     for (const modelName of modelCandidates) {
       try {
@@ -212,7 +212,8 @@ let userSpokenPrompt = "Describe what is directly in front of me and check for h
           break;
         }
       } catch (err) {
-        console.warn(`⚠️ Model ${modelName} failed or overloaded (${err.status || err.message}). Trying fallback...`);
+        console.warn(`⚠️ Model ${modelName} failed or overloaded (${err.status || err.message}). Waiting 2s before retry/fallback...`);
+        await new Promise((resolve)=> setTimeout(resolve,2000));
       }
     }
 
