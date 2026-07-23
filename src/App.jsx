@@ -231,7 +231,7 @@ useEffect(() => {
       }
 
       try {
-        const response = await fetch('http://10.138.11.92:5000/api/process-sahaayi', {
+        const response = await fetch('https://sahaayi-backend.onrender.com/api/process-sahaayi', {
           method: 'POST',
           body: formData,
         });
