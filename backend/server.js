@@ -198,38 +198,45 @@ let userSpokenPrompt = "Describe what is directly in front of me and check for h
   CRITICAL: Reply strictly in clear Malayalam script. MAXIMUM 12 WORDS. Be direct and concise.
 `;
 
-    let geminiResponse;
-    const modelCandidates = ['gemini-2.5-flash-lite','gemini-1.5-flash','gemini-2.5-flash'];
+    // 1. Helper delay function (MUST be defined outside)
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-    for (const modelName of modelCandidates) {
-      let attempts=0;
-      const maxAttempts=2;
-      while(attempts<maxAttempts){
+// 2. Updated Gemini Inference Block
+async function callGeminiWithRetry(imagePart, contextPrompt) {
+  // Use Gemini 2.5 Flash Lite or Flash
+  const modelCandidates = ['gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+
+  for (const modelName of modelCandidates) {
+    let attempts = 0;
+    const maxAttempts = 2;
+
+    while (attempts < maxAttempts) {
       try {
-        console.log(`🤖 Attempting inference with model: ${modelName}`);
-        geminiResponse = await ai.models.generateContent({
+        console.log(`🤖 Attempting inference with model: ${modelName} (Attempt ${attempts + 1})`);
+        
+        const response = await ai.models.generateContent({
           model: modelName,
           contents: [imagePart, contextPrompt],
         });
-        if (geminiResponse && geminiResponse.text) {
-          break;
+
+        if (response && response.text) {
+          return response; // Success! Return immediately
         }
       } catch (err) {
         attempts++;
-        console.warn(`⚠️ Model ${modelName} failed or overloaded (${err.status || err.message}). Waiting 2s before retry/fallback...`);
-        if(err.status === 429 || (err.message && err.message.includes('429'))){
-          console.log("Rate limited (429). Waiting 5s before retrying...")
-          await new Promise((resolve)=> setTimeout(resolve,1000));
-        }
-        else{
-          break;
+        console.warn(`⚠️ Model ${modelName} error (${err.status || err.message}).`);
+
+        if (err.status === 429 || (err.message && err.message.includes('429'))) {
+          console.log("⏳ Rate limited (429). Pausing for 6 seconds...");
+          await delay(6000); // 👈 This will now TRULY wait 6 seconds
+        } else {
+          break; // If not 429, try the next fallback model
         }
       }
-    }}
-
-    if (!geminiResponse || !geminiResponse.text) {
-      throw new Error("All Gemini model endpoints are currently overloaded.");
     }
+  }
+  throw new Error("All Gemini model endpoints are currently overloaded.");
+}
 
     const aiTextOutput = geminiResponse.text.trim();
     console.log(`🤖 Gemini Malayalam Answer: "${aiTextOutput}"`);
