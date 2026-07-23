@@ -202,8 +202,8 @@ let userSpokenPrompt = "Describe what is directly in front of me and check for h
     const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function callGeminiWithRetry(imagePart, contextPrompt) {
-  // Use stable and active model names
-  const modelCandidates = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  // Use official, active Gemini model identifiers
+  const modelCandidates = ['gemini-1.5-flash', 'gemini-1.5-pro'];
 
   for (const modelName of modelCandidates) {
     let attempts = 0;
@@ -225,12 +225,12 @@ async function callGeminiWithRetry(imagePart, contextPrompt) {
         attempts++;
         console.warn(`⚠️ Model ${modelName} error (${err.status || err.message}).`);
 
-        // If rate limited (429), wait 12s to clear the quota window
+        // Handle rate limit (429) backoff
         if (err.status === 429 || (err.message && err.message.includes('429'))) {
-          console.log("⏳ Rate limited (429). Pausing 12 seconds for quota refresh...");
-          await delay(12000); 
+          console.log("⏳ Rate limited (429). Pausing 10 seconds for quota refresh...");
+          await delay(10000); 
         } else {
-          break; // If 404 or other error, move to next model
+          break; // Move to next candidate for non-429 errors (e.g. 404)
         }
       }
     }
