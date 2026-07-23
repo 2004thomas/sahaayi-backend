@@ -214,13 +214,13 @@ async function callGeminiWithRetry(imagePart, contextPrompt) {
       try {
         console.log(`🤖 Attempting inference with model: ${modelName} (Attempt ${attempts + 1})`);
         
-        const response = await ai.models.generateContent({
+        const res = await ai.models.generateContent({
           model: modelName,
           contents: [imagePart, contextPrompt],
         });
 
-        if (response && response.text) {
-          return response; // Success! Return immediately
+        if (res && res.text) {
+          return res; // Success! Return immediately
         }
       } catch (err) {
         attempts++;
@@ -238,7 +238,8 @@ async function callGeminiWithRetry(imagePart, contextPrompt) {
   throw new Error("All Gemini model endpoints are currently overloaded.");
 }
 
-    const aiTextOutput = response.text.trim();
+    const geminiResult=await callGeminiWithRetry(imagePart,contextPrompt)
+    const aiTextOutput = geminiResult.text.trim();
     console.log(`🤖 Gemini Malayalam Answer: "${aiTextOutput}"`);
 
     // =========================================================================
