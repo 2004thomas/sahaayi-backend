@@ -238,8 +238,8 @@ async function callGeminiWithRetry(imagePart, contextPrompt) {
   throw new Error("All Gemini model endpoints are currently overloaded.");
 }
 
-    // const aiTextOutput = geminiResponse.text.trim();
-    // console.log(`🤖 Gemini Malayalam Answer: "${aiTextOutput}"`);
+    const aiTextOutput = response.text.trim();
+    console.log(`🤖 Gemini Malayalam Answer: "${aiTextOutput}"`);
 
     // =========================================================================
     // STEP 4: SARVAM AI TEXT-TO-SPEECH (Malayalam Voice Output)
