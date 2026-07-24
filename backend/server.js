@@ -57,12 +57,11 @@ async function getNearbyOsmData(lat, lon) {
 
 // Helper: Sarvam AI Speech-to-Text (STT)
 async function transcribeAudioSarvam(audioBuffer) {
-  const formData = new fetch.FormData();
-  formData.append('file', audioBuffer, {
-    filename: 'user_audio.wav',
-    contentType: 'audio/wav',
-  });
-  formData.append('model', 'saarika:v2');
+  const formData = new FormData();
+  const audioBlob = new Blob([req.file.buffer], { type: req.file.mimetype || 'audio/wav' });
+
+formData.append('file', audioBlob, 'audio.wav');
+formData.append('model', 'saarika:v1');
 
   const response = await fetch('https://api.sarvam.ai/speech-to-text', {
     method: 'POST',
