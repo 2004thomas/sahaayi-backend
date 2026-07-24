@@ -95,11 +95,8 @@ async function synthesizeSpeechSarvam(text) {
       inputs: [text],
       target_language_code: 'ml-IN',
       speaker: 'kavya',
-      pitch: 0,
       pace: 1.15,
-      loudness: 1.5,
       speech_sample_rate: 8000,
-      enable_preprocessing: true,
       model: 'bulbul:v3',
     }),
   });
