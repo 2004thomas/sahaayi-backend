@@ -112,7 +112,7 @@ async function synthesizeSpeechSarvam(text) {
 }
 
 // Main Endpoint
-app.post('/process-sahaayi', upload.any(), async (req, res) => {
+app.post('/api/process-sahaayi', upload.any(), async (req, res) => {
   try {
     const userQuery = req.body.prompt || req.body.userQuery || '';
     
