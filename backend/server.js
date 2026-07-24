@@ -85,6 +85,7 @@ async function transcribeAudioSarvam(audioBuffer) {
 
 // Helper: Sarvam AI Text-to-Speech (TTS)
 async function synthesizeSpeechSarvam(text) {
+  const cleanedText=text.replace(/[\*\_\#\-\~]/g, '').trim();
   const response = await fetch('https://api.sarvam.ai/text-to-speech', {
     method: 'POST',
     headers: {
@@ -92,7 +93,7 @@ async function synthesizeSpeechSarvam(text) {
       'api-subscription-key': process.env.SARVAM_API_KEY,
     },
     body: JSON.stringify({
-      inputs: [text],
+      inputs: [cleanedText],
       target_language_code: 'ml-IN',
       speaker: 'kavya',
       pace: 1.0,
@@ -150,14 +151,10 @@ app.post(
       // 3. Build Spatial & Visual Prompt
       const systemContextPrompt = `
 You are Sahaayi, a helpful assistant for visually impaired users.
-Analyze the image and user query, then respond in spoken, conversational Malayalam (സംസാരഭാഷ).
-Context:
-- User's Question: "${transcript}"
-- Compass Heading: ${heading ? heading + '°' : 'Unknown'}
-- Nearby Map Features (OSM): ${osmContext}
-STRICT RESPONSE RULES:
-1. Speak naturally like a real person, NOT like a literal textbook or machine translation.
-2. For common tech terms, write them in easy phonetic Malayalam so TTS pronounces them properly (e.g., write "ലാപ്‌ടോപ്പ്" instead of complex terms).
+Analyze the image and user query, then answer in ONE SHORT SIMPLE SENTENCE in everyday spoken Malayalam (സംസാരഭാഷ).
+CRITICAL RULES:
+1. Speak naturally like a real human, Never say formal greetings, fluff, or poetic phrases.
+2. Mention only the exact object requested and its immediate location.
 3. Keep answers concise (2-3 short sentences max) so it reads smoothly out loud.
 4. Focus on safety, key obstacles, step hazards, or direct visual descriptions.
 5. Do NOT use emojis, special characters, or bullet points.
