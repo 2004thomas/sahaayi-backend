@@ -95,8 +95,8 @@ async function synthesizeSpeechSarvam(text) {
       inputs: [text],
       target_language_code: 'ml-IN',
       speaker: 'kavya',
-      pace: 1.15,
-      speech_sample_rate: 8000,
+      pace: 1.0,
+      speech_sample_rate: 16000,
       model: 'bulbul:v3',
     }),
   });
@@ -149,18 +149,18 @@ app.post(
 
       // 3. Build Spatial & Visual Prompt
       const systemContextPrompt = `
-You are Sahaayi, an AI assistant for visually impaired users in Kerala.
-Analyse the image provided and answer the user's voice question concisely in clear, natural Malayalam.
-
+You are Sahaayi, a helpful assistant for visually impaired users.
+Analyze the image and user query, then respond in spoken, conversational Malayalam (സംസാരഭാഷ).
 Context:
 - User's Question: "${transcript}"
 - Compass Heading: ${heading ? heading + '°' : 'Unknown'}
 - Nearby Map Features (OSM): ${osmContext}
-
-Instructions:
-- Keep the response short (1-3 sentences maximum).
-- Focus on safety, key obstacles, step hazards, or direct visual descriptions.
-- Respond ONLY in clean Malayalam text suitable for text-to-speech output.
+STRICT RESPONSE RULES:
+1. Speak naturally like a real person, NOT like a literal textbook or machine translation.
+2. For common tech terms, write them in easy phonetic Malayalam so TTS pronounces them properly (e.g., write "ലാപ്‌ടോപ്പ്" instead of complex terms).
+3. Keep answers concise (2-3 short sentences max) so it reads smoothly out loud.
+4. Focus on safety, key obstacles, step hazards, or direct visual descriptions.
+5. Do NOT use emojis, special characters, or bullet points.
 `;
 
       // 4. Send Image & Prompt to OpenAI GPT-4o-mini
