@@ -112,10 +112,13 @@ async function synthesizeSpeechSarvam(text) {
 }
 
 // Main Endpoint
-app.post('/api/process-sahaayi', upload.single('image'), async (req, res) => {
+app.post('/process-sahaayi', upload.any(), async (req, res) => {
   try {
-    const userQuery = req.body.prompt || '';
-    const imageBuffer = req.file ? req.file.buffer : null;
+    const userQuery = req.body.prompt || req.body.userQuery || '';
+    
+    // Grab the first uploaded file regardless of field name
+    const imageFile = req.files && req.files.length > 0 ? req.files[0] : null;
+    const imageBuffer = imageFile ? imageFile.buffer : null;
 
     if (!imageBuffer) {
       return res.status(400).json({ error: 'No image provided' });
@@ -123,11 +126,11 @@ app.post('/api/process-sahaayi', upload.single('image'), async (req, res) => {
 
     console.log('1. Processing Vision with OpenAI...');
     const englishText = await analyzeWithOpenAI(imageBuffer, userQuery);
-    console.log('OpenAI English:', englishText);
+    console.log('OpenAI Output:', englishText);
 
     console.log('2. Translating to Malayalam via Sarvam Mayura...');
     const malayalamText = await translateToMalayalam(englishText);
-    console.log('Sarvam Malayalam:', malayalamText);
+    console.log('Sarvam Output:', malayalamText);
 
     console.log('3. Synthesizing Audio via Sarvam Bulbul...');
     const audioBase64 = await synthesizeSpeechSarvam(malayalamText);
@@ -137,7 +140,7 @@ app.post('/api/process-sahaayi', upload.single('image'), async (req, res) => {
       audioBase64: audioBase64,
     });
   } catch (error) {
-    console.error('Pipeline Error:', error);
+    console.error('Pipeline Execution Error:', error);
     res.status(500).json({ error: error.message || 'Internal Server Error' });
   }
 });
