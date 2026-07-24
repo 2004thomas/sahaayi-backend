@@ -21,30 +21,32 @@ const openai = new OpenAI({
 // 1. OpenAI Vision Function (Generates concise English)
 async function analyzeWithOpenAI(imageBuffer, userQuery) {
   const base64Image = imageBuffer.toString('base64');
+  
+  // Explicitly prompt the AI to answer the user's specific query if provided
+  const systemInstruction = `
+You are Sahaayi, an assistant helping a visually impaired person.
+Answer the user's question directly, clearly, and concisely based on what you see in the image.
+- If they ask "how much money", count/estimate the visible currency and total value.
+- If no specific question is asked, describe the main item in 1 simple sentence.
+- Respond in simple, natural English under 15 words.
+- Do NOT use labels or structural technical jargon.
+`;
+
   const promptText = userQuery && userQuery.trim() !== '' 
     ? userQuery 
-    : "Describe what is in front of the user concise and directly.";
+    : "What is in front of me?";
 
   const response = await openai.chat.completions.create({
     model: 'gpt-4o-mini',
     messages: [
-      {
-        role: 'system',
-        content: `You are Sahaayi, an assistant for visually impaired users.
-Analyze the image and user query, and provide a clear, direct, 1-sentence answer in plain English.
-- Describe only what is directly visible.
-- Keep it under 15 words.
-- Do NOT add filler, greetings, or meta-commentary.`
-      },
+      { role: 'system', content: systemInstruction },
       {
         role: 'user',
         content: [
           { type: 'text', text: promptText },
           {
             type: 'image_url',
-            image_url: {
-              url: `data:image/jpeg;base64,${base64Image}`,
-            },
+            image_url: { url: `data:image/jpeg;base64,${base64Image}` },
           },
         ],
       },
@@ -57,29 +59,34 @@ Analyze the image and user query, and provide a clear, direct, 1-sentence answer
 
 // 2. Sarvam Translation Function (English -> Modern Spoken Malayalam)
 async function translateToMalayalam(englishText) {
-  const response = await fetch('https://api.sarvam.ai/translate', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'api-subscription-key': process.env.SARVAM_API_KEY,
-    },
-    body: JSON.stringify({
-      input: englishText,
-      source_language_code: 'en-IN',
-      target_language_code: 'ml-IN',
-      mode: 'modern-colloquial',
-      model: 'mayura:v1',
-    }),
-  });
+  try {
+    const response = await fetch('https://api.sarvam.ai/translate', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'api-subscription-key': process.env.SARVAM_API_KEY,
+      },
+      body: JSON.stringify({
+        input: englishText,
+        source_language_code: 'en-IN',
+        target_language_code: 'ml-IN',
+        mode: 'formal', // 'formal' ensures proper sentence structures instead of random Manglish mixing
+        model: 'mayura:v1',
+      }),
+    });
 
-  if (!response.ok) {
-    const err = await response.text();
-    console.error('Sarvam Translation Error:', err);
-    throw new Error(`Sarvam Translate failed: ${err}`);
+    if (!response.ok) {
+      const errText = await response.text();
+      console.error('Sarvam Translation API error:', errText);
+      return englishText;
+    }
+
+    const data = await response.json();
+    return data.translated_text || englishText;
+  } catch (err) {
+    console.error('Translation exception:', err);
+    return englishText;
   }
-
-  const data = await response.json();
-  return data.translated_text;
 }
 
 // 3. Sarvam TTS Function (Malayalam -> Audio)
