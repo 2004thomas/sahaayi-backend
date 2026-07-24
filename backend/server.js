@@ -83,6 +83,34 @@ async function transcribeAudioSarvam(audioBuffer) {
   return data.transcript;
 }
 
+
+//Translating to malayalam from english
+
+async function translateToMalayalam(englishText) {
+  const response = await fetch('https://api.sarvam.ai/translate', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'api-subscription-key': process.env.SARVAM_API_KEY,
+    },
+    body: JSON.stringify({
+      input: englishText,
+      source_language_code: 'en-IN',
+      target_language_code: 'ml-IN',
+      mode: 'modern-colloquial', // Enforces casual, everyday spoken Malayalam
+      model: 'mayura:v1',
+    }),
+  });
+
+  if (!response.ok) {
+    const err = await response.text();
+    console.error('Sarvam Translation Error:', err);
+    throw new Error(`Sarvam Translate failed: ${err}`);
+  }
+
+  const data = await response.json();
+  return data.translated_text;
+}
 // Helper: Sarvam AI Text-to-Speech (TTS)
 async function synthesizeSpeechSarvam(text) {
   const cleanedText=text.replace(/[\*\_\#\-\~]/g, '').trim();
@@ -110,6 +138,23 @@ async function synthesizeSpeechSarvam(text) {
   const data = await response.json();
   return data.audios[0]; // Returns base64 encoded audio
 }
+
+// 1. Get English description from GPT-4o-mini Vision
+const englishResponse = await analyzeWithOpenAI(imageBuffer, userQuery, systemPrompt);
+console.log('OpenAI English Output:', englishResponse);
+
+// 2. Translate English -> Spoken Malayalam using Sarvam Mayura
+const malayalamText = await translateToMalayalam(englishResponse);
+console.log('Sarvam Malayalam Output:', malayalamText);
+
+// 3. Convert Spoken Malayalam -> Audio using Sarvam Bulbul TTS
+const audioBase64 = await synthesizeSpeechSarvam(malayalamText);
+
+// 4. Return response to frontend
+res.json({
+  answerText: malayalamText,
+  audioBase64: audioBase64,
+});
 
 // Main Endpoint
 app.post(
@@ -150,14 +195,11 @@ app.post(
 
       // 3. Build Spatial & Visual Prompt
       const systemContextPrompt = `
-You are Sahaayi, a helpful assistant for visually impaired users.
-Analyze the image and user query, then answer in ONE SHORT SIMPLE SENTENCE in everyday spoken Malayalam (സംസാരഭാഷ).
-CRITICAL RULES:
-1. Speak naturally like a real human, Never say formal greetings, fluff, or poetic phrases.
-2. Mention only the exact object requested and its immediate location.
-3. Keep answers concise (2-3 short sentences max) so it reads smoothly out loud.
-4. Focus on safety, key obstacles, step hazards, or direct visual descriptions.
-5. Do NOT use emojis, special characters, or bullet points.
+          You are Sahaayi, an assistant for visually impaired users.
+Analyze the image and user query, and provide a clear, direct, 1-sentence answer in plain English.
+- Describe only what is directly visible.
+- Keep it short (under 20 words).
+- Do not add filler or greetings.
 `;
 
       // 4. Send Image & Prompt to OpenAI GPT-4o-mini
