@@ -1,4 +1,4 @@
-import express from 'express';
+import express, { response } from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import multer from 'multer';
@@ -197,10 +197,14 @@ Instructions:
       const base64Audio = await synthesizeSpeechSarvam(aiMalayalamAnswer);
 
       // 6. Send Response back to Mobile Frontend
+      console.log("Pipeline completed successfully!!")
       return res.json({
         transcript: transcript,
         answerText: aiMalayalamAnswer,
         audioBase64: base64Audio,
+        text=aiMalayalamAnswer,
+        response=aiMalayalamAnswer,
+        audio=base64Audio,
       });
     } catch (error) {
       console.error('💥 Pipeline Failure:', error);
