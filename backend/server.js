@@ -94,7 +94,7 @@ async function synthesizeSpeechSarvam(text) {
     body: JSON.stringify({
       inputs: [text],
       target_language_code: 'ml-IN',
-      speaker: 'meera',
+      speaker: 'kavya',
       pitch: 0,
       pace: 1.15,
       loudness: 1.5,
