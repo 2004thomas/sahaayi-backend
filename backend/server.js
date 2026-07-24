@@ -1,305 +1,222 @@
 import express from 'express';
-import multer from 'multer';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import FormData from 'form-data';
+import multer from 'multer';
 import fetch from 'node-fetch';
-import { GoogleGenAI } from '@google/genai';
+import OpenAI from 'openai';
 
 dotenv.config();
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+const port = process.env.PORT || 5000;
 
+// Enable CORS and JSON parsing
 app.use(cors());
 app.use(express.json());
 
-// Initialize Gemini client
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+// Configure Multer memory storage for incoming image and audio files
+const upload = multer({ storage: multer.memoryStorage() });
 
-// Configure Multer for memory storage
-const storage = multer.memoryStorage();
-const upload = multer({ 
-  storage: storage,
-  limits: { fileSize: 10 * 1024 * 1024 } 
+// Initialize OpenAI client
+const openai = new OpenAI({
+  apiKey: process.env.OPENAI_API_KEY,
 });
 
-// =========================================================================
-// HELPER FUNCTIONS
-// =========================================================================
+// Helper: Query OpenStreetMap Overpass API for nearby landmarks/obstacles
+async function getNearbyOsmData(lat, lon) {
+  if (!lat || !lon) return null;
 
-function getCardinalDirection(angle) {
-  if (typeof angle !== 'number' || isNaN(angle)) return "Unknown";
-  const directions = ['North', 'North-East', 'East', 'South-East', 'South', 'South-West', 'West', 'North-West'];
-  return directions[Math.round(angle / 45) % 8];
-}
-
-function calculateBearing(lat1, lon1, lat2, lon2) {
-  const toRad = (deg) => (deg * Math.PI) / 180;
-  const toDeg = (rad) => (rad * 180) / Math.PI;
-
-  const dLon = toRad(lon2 - lon1);
-  const y = Math.sin(dLon) * Math.cos(toRad(lat2));
-  const x =
-    Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
-    Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
-
-  const brng = (toDeg(Math.atan2(y, x)) + 360) % 360;
-  return brng;
-}
-
-// OpenStreetMap Vector Facing Search (100m cone)
-async function getAheadOSMLandmarks(lat, lon, userHeading, radiusMeters = 100) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 1200);
+  const radius = 30; // meters
+  const overpassUrl = 'https://overpass-api.de/api/interpreter';
+  const query = `
+    [out:json][timeout:5];
+    (
+      node(around:${radius},${lat},${lon})["highway"];
+      node(around:${radius},${lat},${lon})["amenity"];
+      node(around:${radius},${lat},${lon})["obstacle"];
+      way(around:${radius},${lat},${lon})["highway"];
+    );
+    out body 5;
+  `;
 
   try {
-    const query = `
-      [out:json][timeout:2];
-      (
-        node(around:${radiusMeters},${lat},${lon})[amenity];
-        node(around:${radiusMeters},${lat},${lon})[shop];
-        node(around:${radiusMeters},${lat},${lon})[highway=bus_stop];
-        node(around:${radiusMeters},${lat},${lon})[public_transport];
-      );
-      out body 10;
-    `;
-
-    const url = `https://overpass-api.de/api/interpreter?data=${encodeURIComponent(query)}`;
-    const response = await fetch(url, { signal: controller.signal });
-    clearTimeout(timeoutId);
-    
-    const data = await response.json();
-
-    if (!data.elements || data.elements.length === 0) {
-      return "No registered landmarks within 100 meters.";
-    }
-
-    const directlyAhead = [];
-
-    data.elements.forEach((el) => {
-      const name = el.tags?.name || el.tags?.amenity || el.tags?.shop;
-      if (!name) return;
-
-      const bearing = calculateBearing(lat, lon, el.lat, el.lon);
-      
-      let diff = Math.abs(userHeading - bearing);
-      if (diff > 180) diff = 360 - diff;
-
-      if (diff <= 30) {
-        directlyAhead.push(`${name}`);
-      }
+    const response = await fetch(overpassUrl, {
+      method: 'POST',
+      body: `data=${encodeURIComponent(query)}`,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     });
 
-    return directlyAhead.length > 0
-      ? [...new Set(directlyAhead)].join(", ")
-      : "Open path ahead, no registered structures directly in facing vector.";
+    if (!response.ok) return null;
+    const data = await response.json();
+    return data.elements || [];
   } catch (err) {
-    return "Surrounding spatial landmark lookup nominal.";
+    console.warn("⚠️ OSM Fetch Warning:", err.message);
+    return null;
   }
 }
 
-// =========================================================================
-// MAIN API ENDPOINT
-// =========================================================================
+// Helper: Sarvam AI Speech-to-Text (STT)
+async function transcribeAudioSarvam(audioBuffer) {
+  const formData = new fetch.FormData();
+  formData.append('file', audioBuffer, {
+    filename: 'user_audio.wav',
+    contentType: 'audio/wav',
+  });
+  formData.append('model', 'saarika:v2');
 
-app.post('/api/process-sahaayi', upload.fields([
-  { name: 'image', maxCount: 1 },
-  { name: 'audio', maxCount: 1 }
-]), async (req, res) => {
-  try {
-    if (!req.files || !req.files['image'] || !req.files['audio']) {
-      return res.status(400).json({ error: "Missing required image or audio payload." });
-    }
+  const response = await fetch('https://api.sarvam.ai/speech-to-text', {
+    method: 'POST',
+    headers: {
+      'api-subscription-key': process.env.SARVAM_API_KEY,
+    },
+    body: formData,
+  });
 
-    const imageFile = req.files['image'][0];
-    const audioFile = req.files['audio'][0];
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Sarvam STT Failed: ${response.status} - ${errText}`);
+  }
 
-    const lat = parseFloat(req.body.latitude);
-    const lon = parseFloat(req.body.longitude);
-    const compassHeading = parseFloat(req.body.compassHeading) || 0;
-    const isSurfaceScan = req.body.isSurfaceScan === 'true';
+  const data = await response.json();
+  return data.transcript;
+}
 
-    console.log(`🚀 Request Received | Image: ${imageFile.size} bytes | Audio: ${audioFile.size} bytes`);
+// Helper: Sarvam AI Text-to-Speech (TTS)
+async function synthesizeSpeechSarvam(text) {
+  const response = await fetch('https://api.sarvam.ai/text-to-speech', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'api-subscription-key': process.env.SARVAM_API_KEY,
+    },
+    body: JSON.stringify({
+      inputs: [text],
+      target_language_code: 'ml-IN',
+      speaker: 'meera',
+      pitch: 0,
+      pace: 1.15,
+      loudness: 1.5,
+      speech_sample_rate: 8000,
+      enable_preprocessing: true,
+      model: 'bulbul:v1',
+    }),
+  });
 
-    // Guard against zero-byte audio files
-    if (audioFile.size === 0) {
-      console.warn("⚠️ Audio payload has 0 bytes. Frontend sent an empty recording!");
-    }
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Sarvam TTS Failed: ${response.status} - ${errText}`);
+  }
 
-    // =========================================================================
-    // STEP 1: SARVAM AI SPEECH-TO-TEXT (FIRST: Transcribe voice audio!)
-    // =========================================================================
-let userSpokenPrompt = "Describe what is directly in front of me and check for hazards.";
+  const data = await response.json();
+  return data.audios[0]; // Returns base64 encoded audio
+}
 
+// Main Endpoint
+app.post(
+  '/api/process-sahaayi',
+  upload.fields([
+    { name: 'image', maxCount: 1 },
+    { name: 'audio', maxCount: 1 },
+  ]),
+  async (req, res) => {
     try {
-      const sarvamFormData = new FormData();
-      // Pass the buffer directly with filename and contentType
-      sarvamFormData.append('file', audioFile.buffer, {
-        filename: 'voice.webm',
-        contentType: audioFile.mimetype || 'audio/webm',
-      });
-      sarvamFormData.append('model', 'saaras:v3');
-      sarvamFormData.append('mode', 'transcribe');
+      console.log('--------------------------------------------------');
+      console.log(
+        `🚀 Request Received | Image: ${req.files?.image ? req.files.image[0].size : 0} bytes | Audio: ${req.files?.audio ? req.files.audio[0].size : 0} bytes`
+      );
 
-      const sttResponse = await fetch('https://api.sarvam.ai/speech-to-text', {
-        method: 'POST',
-        headers: {
-          'api-subscription-key': process.env.SARVAM_API_KEY,
-          ...sarvamFormData.getHeaders() // Attach correct multipart headers with boundary
-        },
-        body: sarvamFormData
-      });
+      const imageFile = req.files?.image?.[0];
+      const audioFile = req.files?.audio?.[0];
+      const latitude = req.body?.latitude;
+      const longitude = req.body?.longitude;
+      const heading = req.body?.heading;
 
-      const sttResult = await sttResponse.json();
-
-      if (sttResponse.ok && sttResult.transcript && sttResult.transcript.trim().length > 0) {
-        userSpokenPrompt = sttResult.transcript.trim();
-        console.log(`🎙️ Successfully Transcribed User Question: "${userSpokenPrompt}"`);
-      } else {
-        console.warn(`⚠️ Sarvam STT Response:`, sttResult);
+      if (!imageFile || !audioFile) {
+        return res
+          .status(400)
+          .json({ error: 'Missing required image or audio input.' });
       }
-    } catch (sttError) {
-      console.error("⚠️ Sarvam STT Error:", sttError.message);
-    }
 
-    // =========================================================================
-    // STEP 2: OPENSTREETMAP VECTOR SPATIAL LOOKUP
-    // =========================================================================
-    let osmSummary = "GPS location not attached.";
-    if (!isNaN(lat) && !isNaN(lon)) {
-      osmSummary = await getAheadOSMLandmarks(lat, lon, compassHeading, 100);
-      console.log(`📍 GPS: (${lat}, ${lon}) | Heading: ${compassHeading}° (${getCardinalDirection(compassHeading)})`);
-      console.log(`🗺️ Vector Landmarks: ${osmSummary}`);
-    }
+      // 1. Transcribe User Audio using Sarvam STT
+      const transcript = await transcribeAudioSarvam(audioFile.buffer);
+      console.log(`🎤 Transcribed User Question: "${transcript}"`);
 
-    // =========================================================================
-    // STEP 3: GEMINI MULTIMODAL VISION INFERENCE
-    // =========================================================================
-    const imagePart = {
-      inlineData: {
-        data: imageFile.buffer.toString("base64"),
-        mimeType: imageFile.mimetype
-      },
-    };
+      // 2. Get OpenStreetMap Data
+      const osmElements = await getNearbyOsmData(latitude, longitude);
+      let osmContext = 'No GPS/OSM data available.';
+      if (osmElements && osmElements.length > 0) {
+        osmContext = JSON.stringify(osmElements.slice(0, 3));
+      }
 
-    const contextPrompt = `
-  You are Sahaayi, an AI vision assistant for the visually impaired.
-  
-  USER'S SPOKEN QUESTION: "${userSpokenPrompt}"
-  
-  ENVIRONMENT TELEMETRY:
-  - Compass Facing Heading: ${compassHeading}° (${getCardinalDirection(compassHeading)})
-  - Facing Landmarks (100m cone): ${osmSummary}
-  - Surface Scan Mode: ${isSurfaceScan ? 'ACTIVE (Ground scan focused on floor obstacles)' : 'OFF (Eye-level spatial scan)'}
+      // 3. Build Spatial & Visual Prompt
+      const systemContextPrompt = `
+You are Sahaayi, an AI assistant for visually impaired users in Kerala.
+Analyse the image provided and answer the user's voice question concisely in clear, natural Malayalam.
 
-  INSTRUCTIONS:
-  Directly answer the user's spoken question based on the image provided and telemetry.
-  CRITICAL: Reply strictly in clear Malayalam script. MAXIMUM 12 WORDS. Be direct and concise.
+Context:
+- User's Question: "${transcript}"
+- Compass Heading: ${heading ? heading + '°' : 'Unknown'}
+- Nearby Map Features (OSM): ${osmContext}
+
+Instructions:
+- Keep the response short (1-3 sentences maximum).
+- Focus on safety, key obstacles, step hazards, or direct visual descriptions.
+- Respond ONLY in clean Malayalam text suitable for text-to-speech output.
 `;
 
-    // 1. Helper delay function (MUST be defined outside)
-    const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      // 4. Send Image & Prompt to OpenAI GPT-4o-mini
+      console.log('🤖 Invoking OpenAI GPT-4o-mini Vision...');
+      const base64Image = imageFile.buffer.toString('base64');
+      const dataUrl = `data:${imageFile.mimetype};base64,${base64Image}`;
 
-async function callGeminiWithRetry(imagePart, contextPrompt) {
-  // Use official, active Gemini model identifiers
-  const modelCandidates = ['gemini-1.5-flash', 'gemini-1.5-pro'];
-
-  for (const modelName of modelCandidates) {
-    let attempts = 0;
-    const maxAttempts = 2;
-
-    while (attempts < maxAttempts) {
-      try {
-        console.log(`🤖 Attempting inference with model: ${modelName} (Attempt ${attempts + 1})`);
-        
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents: [imagePart, contextPrompt],
-        });
-
-        if (response && response.text) {
-          return response; // Success! Return immediately
-        }
-      } catch (err) {
-        attempts++;
-        console.warn(`⚠️ Model ${modelName} error (${err.status || err.message}).`);
-
-        // Handle rate limit (429) backoff
-        if (err.status === 429 || (err.message && err.message.includes('429'))) {
-          console.log("⏳ Rate limited (429). Pausing 10 seconds for quota refresh...");
-          await delay(10000); 
-        } else {
-          break; // Move to next candidate for non-429 errors (e.g. 404)
-        }
-      }
-    }
-  }
-  throw new Error("All Gemini model endpoints are currently overloaded.");
-}
-
-    const geminiResult=await callGeminiWithRetry(imagePart,contextPrompt)
-    const aiTextOutput = geminiResult.text.trim();
-    console.log(`🤖 Gemini Malayalam Answer: "${aiTextOutput}"`);
-
-    // =========================================================================
-    // STEP 4: SARVAM AI TEXT-TO-SPEECH (Malayalam Voice Output)
-    // =========================================================================
-    let audioResponseBase64 = null;
-
-    try {
-      const cleanedText = aiTextOutput.replace(/[\n\r"]/g, ' ').trim();
-
-      const ttsResponse = await fetch('https://api.sarvam.ai/text-to-speech', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'api-subscription-key': process.env.SARVAM_API_KEY
-        },
-        body: JSON.stringify({
-          inputs: [cleanedText],
-          target_language_code: 'ml-IN', 
-          model: 'bulbul:v3',
-          speaker: 'shreya',
-          pace: 1.15,
-          response_encoding: 'base64'
-        })
+      const openAiResponse = await openai.chat.completions.create({
+        model: 'gpt-4o-mini',
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: systemContextPrompt },
+              {
+                type: 'image_url',
+                image_url: {
+                  url: dataUrl,
+                  detail: 'low', // Fast processing mode ideal for real-time mobile audio response
+                },
+              },
+            ],
+          },
+        ],
+        max_tokens: 250,
       });
 
-      if (ttsResponse.ok) {
-        const ttsResult = await ttsResponse.json();
-        if (ttsResult.audios && ttsResult.audios[0]) {
-          audioResponseBase64 = ttsResult.audios[0];
-          console.log(`🔊 Malayalam Audio synthesized successfully.`);
-        }
-      } else {
-        const errBody = await ttsResponse.text();
-        console.error(`⚠️ Sarvam TTS responded with error:`, errBody);
-      }
-    } catch (ttsError) {
-      console.error("⚠️ Sarvam TTS pipeline failure:", ttsError.message);
+      const aiMalayalamAnswer =
+        openAiResponse.choices[0].message.content.trim();
+      console.log(`💬 OpenAI Response: "${aiMalayalamAnswer}"`);
+
+      // 5. Convert Malayalam Answer to Audio via Sarvam TTS
+      console.log('🔊 Generating Malayalam Speech Audio...');
+      const base64Audio = await synthesizeSpeechSarvam(aiMalayalamAnswer);
+
+      // 6. Send Response back to Mobile Frontend
+      return res.json({
+        transcript: transcript,
+        answerText: aiMalayalamAnswer,
+        audioBase64: base64Audio,
+      });
+    } catch (error) {
+      console.error('💥 Pipeline Failure:', error);
+      return res.status(500).json({
+        error: 'Pipeline processing failure',
+        details: error.message,
+      });
     }
-
-    // =========================================================================
-    // STEP 5: RETURN RESPONSE
-    // =========================================================================
-    res.json({
-      success: true,
-      transcription: userSpokenPrompt,
-      reply: aiTextOutput,
-      audioPayload: audioResponseBase64
-    });
-
-  } catch (error) {
-    console.error("Pipeline processing failure:", error);
-    res.status(500).json({ error: "Internal server engine error." });
   }
+);
+
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok', service: 'Sahaayi Backend (OpenAI Engine)' });
 });
 
-// Start Server
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`==================================================`);
-  console.log(`🚀 SAHAAYI INTELLIGENT BACKEND ACTIVATED`);
-  console.log(`📡 Listening on: http://localhost:${PORT}`);
-  console.log(`==================================================`);
+app.listen(port, () => {
+  console.log(`✅ Sahaayi Server running on port ${port}`);
 });
