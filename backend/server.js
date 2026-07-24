@@ -202,9 +202,9 @@ Instructions:
         transcript: transcript,
         answerText: aiMalayalamAnswer,
         audioBase64: base64Audio,
-        text=aiMalayalamAnswer,
-        response=aiMalayalamAnswer,
-        audio=base64Audio,
+        text:aiMalayalamAnswer,
+        response:aiMalayalamAnswer,
+        audio:base64Audio,
       });
     } catch (error) {
       console.error('💥 Pipeline Failure:', error);
