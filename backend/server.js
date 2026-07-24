@@ -62,7 +62,9 @@ async function transcribeAudioSarvam(audioBuffer) {
   const audioBlob = new Blob([audioBuffer], { type: 'audio/wav' });
 
   formData.append('file', audioBlob, 'user_audio.wav');
-  formData.append('model', 'saarika:v2');
+  formData.append('model', 'saaras:v3');
+  formData.append('mode','transcribe')
+  
 
   const response = await fetch('https://api.sarvam.ai/speech-to-text', {
     method: 'POST',
