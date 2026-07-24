@@ -237,10 +237,10 @@ useEffect(() => {
         });
 
         const data = await response.json();
-        setAiResponse(data.reply || "No response received.");
+        setAiResponse(data.answerText || data.response || "No response received.");
 
-        if (data.audioPayload) {
-          const audio = new Audio(`data:audio/mp3;base64,${data.audioPayload}`);
+        if (data.audioBase64 || data.audio) {
+          const audio = new Audio(`data:audio/mp3;base64,${data.audioBase64 || data.audio}`);
           audio.play().catch(e => console.error("Playback error:", e));
         }
 
